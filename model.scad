@@ -6,25 +6,32 @@
 
 include <BOSL2/std.scad>
 
-/* [Size] */
-width = 50;          // [10:1:200]
-depth = 30;          // [10:1:200]
-thickness = 6;       // [1:0.5:50]
 
-/* [Features] */
-hole_diameter = 4.5; // [1:0.5:20]
-corner_radius = 3;   // [0:0.5:15]
+module import_part(index) {
+    files = [
+        "/workspaces/pebble_v3_mount_openscad/imports/Pebble_V3_A_oben_auf_Profil.stl",
+        "/workspaces/pebble_v3_mount_openscad/imports/Pebble_V3_B_senkrechtes_Profil.stl",
+        "/workspaces/pebble_v3_mount_openscad/imports/Pebble_V3_C_waagrechtes_Profil_seitlich.stl"
+    ];
+
+    assert(index-1 >= 0 && index-1 < len(files),
+           str("index out of range: ", index));
+
+    import(files[index]);
+}
+
+
+/* [Spacing] */
+// Space between stl imports
+space_between_imports = 100; // [0:1:200]
 
 module model() {
-    difference() {
-        cuboid(
-            [width, depth, thickness],
-            rounding = corner_radius,
-            edges = "Z",
-            anchor = BOT
-        );
-        cyl(d = hole_diameter, h = thickness + 0.2, anchor = BOT);
-    }
+
+    left(space_between_imports)
+        import_part(1);
+    import_part(2);
+    right(space_between_imports)
+        import_part(3);
 }
 
 model();
