@@ -1,0 +1,25 @@
+{
+  "name": "OpenSCAD + BOSL2",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "args": {
+      "USER_UID": "${localEnv:UID:1000}",
+      "USER_GID": "${localEnv:GID:1000}"
+    }
+  },
+  "remoteUser": "dev",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "postCreateCommand": "git submodule update --init --recursive",
+  "containerEnv": {
+    "OPENSCADPATH": "${containerWorkspaceFolder}/vendor"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "thijsdaniels.vscode-openscad-preview@0.7.0",
+        "Leathong.openscad-language-support@2.0.1",
+        "mtsmfm.vscode-stl-viewer@0.3.0"
+      ]
+    }
+  }
+}

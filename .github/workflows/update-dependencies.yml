@@ -1,0 +1,210 @@
+name: Update dependencies
+
+# Keeps the dependencies that Dependabot cannot manage current:
+#   - the BOSL2 submodule, pinned to the latest release tag;
+#   - the OpenSCAD dev container image, pinned by digest;
+#   - the VS Code extensions pinned in devcontainer.json.
+#
+# The model is rendered with `make all` before the branch is pushed, so a
+# dependency update that breaks the build never becomes a pull request.
+#
+# Dependabot (see .github/dependabot.yml) updates the GitHub Actions versions.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-dependencies
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          token: ${{ secrets.DEPENDENCY_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Update BOSL2 submodule
+        id: bosl2
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDENCY_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api repos/BelfrySCAD/BOSL2/releases/latest --jq .tag_name)
+          current=$(git -C vendor/BOSL2 describe --tags --exact-match 2>/dev/null || true)
+          if [ "$latest" = "$current" ]; then
+            echo "BOSL2 is already at $latest"
+            exit 0
+          fi
+          git -C vendor/BOSL2 fetch --tags --force origin
+          git -C vendor/BOSL2 checkout --detach "$latest"
+          echo "BOSL2: ${current:-unknown} -> $latest"
+          echo "version=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Update OpenSCAD image digest
+        id: image
+        run: |
+          set -euo pipefail
+          image="openscad/openscad:trixie"
+          latest=$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$image")
+          current=$(sed -nE 's|^FROM[[:space:]]+openscad/openscad:[^@]+@(sha256:[0-9a-f]+).*|\1|p' .devcontainer/Dockerfile)
+          if [ "$latest" = "$current" ]; then
+            echo "OpenSCAD image is already at $latest"
+            exit 0
+          fi
+          sed -i -E "s|(openscad/openscad:[^@]+)@sha256:[0-9a-f]+|\1@${latest}|" .devcontainer/Dockerfile
+          echo "OpenSCAD image: ${current:-unknown} -> $latest"
+          echo "digest=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Update dev container extensions
+        id: extensions
+        run: |
+          set -euo pipefail
+          marker="$RUNNER_TEMP/extensions-changed"
+          rm -f "$marker"
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import sys
+          import urllib.request
+
+          path = pathlib.Path(".devcontainer/devcontainer.json")
+          text = path.read_text()
+          pattern = re.compile(
+              r'"([A-Za-z0-9][A-Za-z0-9_.-]*\.[A-Za-z0-9][A-Za-z0-9_.-]*)@([0-9][^"]*)"'
+          )
+          changed = []
+
+          for extension, current in pattern.findall(text):
+              request = urllib.request.Request(
+                  "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery",
+                  data=json.dumps(
+                      {
+                          "filters": [
+                              {
+                                  "criteria": [
+                                      {"filterType": 7, "value": extension}
+                                  ],
+                                  "pageNumber": 1,
+                                  "pageSize": 1,
+                              }
+                          ],
+                          "flags": 950,
+                      }
+                  ).encode(),
+                  headers={
+                      "Content-Type": "application/json",
+                      "Accept": "application/json;api-version=7.2-preview.1",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      payload = json.load(response)
+                  latest = payload["results"][0]["extensions"][0]["versions"][0]["version"]
+              except Exception as error:  # Keep going when the Marketplace is flaky.
+                  print(f"Skipping {extension}: {error}", file=sys.stderr)
+                  continue
+              if latest != current:
+                  text = text.replace(f'"{extension}@{current}"', f'"{extension}@{latest}"')
+                  changed.append(f"{extension}: {current} -> {latest}")
+
+          if changed:
+              path.write_text(text)
+              marker_path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "extensions-changed"
+              marker_path.write_text("\n".join(changed))
+              print("\n".join(changed))
+          else:
+              print("Extensions are already up to date")
+          PY
+          if [ -f "$marker" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the dev container image
+        if: >-
+          steps.bosl2.outputs.version != '' ||
+          steps.image.outputs.digest != '' ||
+          steps.extensions.outputs.changed == 'true'
+        run: docker build --tag openscad-devcontainer .devcontainer
+
+      - name: Verify the render
+        if: >-
+          steps.bosl2.outputs.version != '' ||
+          steps.image.outputs.digest != '' ||
+          steps.extensions.outputs.changed == 'true'
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --volume "$PWD:/workspaces/project" \
+            --workdir /workspaces/project \
+            openscad-devcontainer \
+            make clean all
+
+      - name: Detect changes
+        id: changes
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git status --short
+          fi
+
+      - name: Open or update pull request
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DEPENDENCY_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          branch="chore/update-dependencies"
+
+          git checkout -B "$branch"
+          git add -A
+          git commit -m "chore: update dependencies"
+          git push --force-with-lease origin "HEAD:refs/heads/$branch"
+
+          cat > "$RUNNER_TEMP/pr-body.md" <<'EOF'
+          Automated dependency update.
+
+          - BOSL2 submodule → latest release tag
+          - OpenSCAD dev container image → latest digest for `openscad/openscad:trixie`
+          - Dev container extensions → latest Marketplace versions
+
+          The model was rendered with `make all` before this pull request was opened.
+          EOF
+
+          existing=$(gh pr list --head "$branch" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" \
+              --title "chore: update dependencies" \
+              --body-file "$RUNNER_TEMP/pr-body.md"
+            echo "Updated pull request #$existing"
+          else
+            gh pr create \
+              --base "$BASE_BRANCH" \
+              --head "$branch" \
+              --title "chore: update dependencies" \
+              --body-file "$RUNNER_TEMP/pr-body.md"
+          fi

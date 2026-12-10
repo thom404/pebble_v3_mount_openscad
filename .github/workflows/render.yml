@@ -1,0 +1,45 @@
+name: Render
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: Render model
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # Build the same image the dev container uses, so CI and local renders
+      # share one OpenSCAD version and one set of pinned extensions.
+      - name: Build the dev container image
+        run: docker build --tag openscad-devcontainer .devcontainer
+
+      - name: Render STL, 3MF and preview
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --volume "$PWD:/workspaces/project" \
+            --workdir /workspaces/project \
+            openscad-devcontainer \
+            make all png
+
+      - name: Upload exports
+        uses: actions/upload-artifact@v7
+        with:
+          name: openscad-exports
+          path: out/
+          if-no-files-found: error
