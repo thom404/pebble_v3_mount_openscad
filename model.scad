@@ -7,18 +7,19 @@
 include <BOSL2/std.scad>
 
 
-module import_part(index) {
-    files = [
-        "/imports/Pebble_V3_A_oben_auf_Profil.stl",
-        "/imports/Pebble_V3_B_senkrechtes_Profil.stl",
-        "/imports/Pebble_V3_C_waagrechtes_Profil_seitlich.stl"
-    ];
+// module import_part(index) {
+//     files = [
+//         "/imports/Pebble_V3_A_oben_auf_Profil.stl",
+//         "/imports/Pebble_V3_B_senkrechtes_Profil.stl",
+//         "/imports/Pebble_V3_C_waagrechtes_Profil_seitlich.stl"
+//     ];
 
-    assert(index-1 >= 0 && index-1 < len(files),
-           str("index out of range: ", index));
+//     assert(index-1 >= 0 && index-1 < len(files),
+//            str("index out of range: ", index));
 
-    import(files[index]);
-}
+//     import(files[index]);
+// }
+
 
 
 /* [Spacing] */
@@ -26,12 +27,15 @@ module import_part(index) {
 space_between_imports = 100; // [0:1:200]
 
 module model() {
+    import("./imports/Pebble_V3_B_senkrechtes_Profil.stl");
 
     left(space_between_imports)
-        import_part(1);
-    import_part(2);
+        import("./imports/Pebble_V3_A_oben_auf_Profil.stl");
+
+
     right(space_between_imports)
-        import_part(3);
+        import("./imports/Pebble_V3_C_waagrechtes_Profil_seitlich.stl");
+
 }
 
 model();
