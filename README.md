@@ -1,3 +1,5 @@
+[![Open in OpenSCAD Customizer](https://img.shields.io/badge/Open%20in-OpenSCAD%20Customizer-f9d72c)](https://openscad.app/#/gh/thom404/pebble_v3_mount_openscad)
+
 # OpenSCAD project template
 
 A reusable GitHub template for parametric OpenSCAD projects. Create a

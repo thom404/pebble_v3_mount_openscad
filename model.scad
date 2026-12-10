@@ -9,9 +9,9 @@ include <BOSL2/std.scad>
 
 module import_part(index) {
     files = [
-        "/workspaces/pebble_v3_mount_openscad/imports/Pebble_V3_A_oben_auf_Profil.stl",
-        "/workspaces/pebble_v3_mount_openscad/imports/Pebble_V3_B_senkrechtes_Profil.stl",
-        "/workspaces/pebble_v3_mount_openscad/imports/Pebble_V3_C_waagrechtes_Profil_seitlich.stl"
+        "/imports/Pebble_V3_A_oben_auf_Profil.stl",
+        "/imports/Pebble_V3_B_senkrechtes_Profil.stl",
+        "/imports/Pebble_V3_C_waagrechtes_Profil_seitlich.stl"
     ];
 
     assert(index-1 >= 0 && index-1 < len(files),
